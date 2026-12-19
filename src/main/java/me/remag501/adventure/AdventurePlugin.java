@@ -42,6 +42,7 @@ public class AdventurePlugin extends JavaPlugin {
 
     private AdventureSettings settings;
     private SettingsProvider provider;
+    private TaskService taskService;
 
 
     @Override
@@ -53,7 +54,7 @@ public class AdventurePlugin extends JavaPlugin {
 
         // Get services from BGS Api
         EventService eventService = BGSApi.events();
-        TaskService taskService = BGSApi.tasks();
+        this.taskService = BGSApi.tasks();
         NamespaceService namespaceService = BGSApi.namespaces();
         CommandService commandService = BGSApi.commands();
         OraxenService oraxenService = BGSApi.oraxen();
@@ -101,10 +102,17 @@ public class AdventurePlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
-        // Cleanup if needed
+        // Put back any portal gate that is open right now. Otherwise a stop or restart during
+        // the portal-open window left the gate blocks as air for good.
+        if (extractionManager != null && taskService != null) {
+            extractionManager.resetAll(taskService);
+        }
     }
 
     public void reloadPluginConfig() {
+        // The reload replaces every zone object. Reset the old ones first so their tasks stop
+        // and open gates are restored, instead of running on against zones nobody can see.
+        extractionManager.resetAll(taskService);
         this.reloadConfig();
         provider.updateConfig(this);
         this.settings = provider.getSettings();

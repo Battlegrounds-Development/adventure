@@ -2,6 +2,7 @@ package me.remag501.adventure.manager;
 
 import me.remag501.adventure.model.ExtractionZone;
 import me.remag501.adventure.setting.SettingsProvider;
+import me.remag501.core.api.task.TaskService;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -15,6 +16,18 @@ public class ExtractionManager {
 
     public ExtractionManager(SettingsProvider settingsProvider) {
         this.settingsProvider = settingsProvider;
+    }
+
+    /**
+     * Resets every configured zone: stops its tasks, hides its boss bars and puts any open
+     * portal gate back. Call before the zones are replaced (reload) or the plugin stops.
+     */
+    public void resetAll(TaskService taskService) {
+        for (List<ExtractionZone> zones : settingsProvider.getSettings().getExtractionZones().values()) {
+            for (ExtractionZone zone : zones) {
+                zone.reset(taskService);
+            }
+        }
     }
 
     public ExtractionZone getZone(Location loc) {
