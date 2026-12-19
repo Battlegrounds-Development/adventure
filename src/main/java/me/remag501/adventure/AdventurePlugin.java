@@ -4,6 +4,7 @@ import me.remag501.adventure.command.AdventureCommand;
 import me.remag501.adventure.command.AdventureTabCompleter;
 import me.remag501.adventure.command.ChanceCommand;
 import me.remag501.adventure.command.ChanceTabCompleter;
+import me.remag501.adventure.listener.AdventureMenuDragListener;
 import me.remag501.adventure.listener.BroadcastListener;
 import me.remag501.adventure.listener.ExtractionListener;
 import me.remag501.adventure.listener.GuiListener;
@@ -88,6 +89,7 @@ public class AdventurePlugin extends JavaPlugin {
         new GuiListener(eventService, namespaceService, pdcManager, rotationManager, provider, itemLimiterManager);
         new BroadcastListener(eventService, rotationManager);
         new ItemLimiterListener(eventService, taskService, itemLimiterManager);
+        getServer().getPluginManager().registerEvents(new AdventureMenuDragListener(), this);
 
         // Start broadcasting messages
         penaltyManager.startBroadcastTask();

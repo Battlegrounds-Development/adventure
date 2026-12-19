@@ -1,12 +1,12 @@
 package me.remag501.adventure.listener;
 
+import me.remag501.adventure.gui.AdventureMenuHolder;
 import me.remag501.adventure.manager.ItemLimiterManager;
 import me.remag501.adventure.manager.PDCManager;
 import me.remag501.adventure.manager.RotationManager;
 import me.remag501.adventure.model.ItemLimitViolation;
 import me.remag501.adventure.model.RotationTrack;
 import me.remag501.adventure.setting.SettingsProvider;
-import me.remag501.adventure.util.MessageUtil;
 import me.remag501.core.api.event.EventService;
 import me.remag501.core.api.namespace.NamespaceService;
 import org.bukkit.Bukkit;
@@ -31,11 +31,8 @@ public class GuiListener {
         this.itemLimiterManager = itemLimiterManager;
 
         eventService.subscribe(InventoryClickEvent.class)
-                // Filter: Only handle clicks in our specific GUI
-                .filter(event -> {
-                    String guiTitle = MessageUtil.color(provider.getSettings().getGuiTitle());
-                    return event.getView().getTitle().equals(guiTitle);
-                })
+                // Filter: Only handle clicks while our menu is the top inventory
+                .filter(event -> AdventureMenuHolder.isAdventureMenu(event.getView().getTopInventory()))
                 .handler(this::handleGuiClick);
     }
 

@@ -1,5 +1,6 @@
 package me.remag501.adventure.manager;
 
+import me.remag501.adventure.gui.AdventureMenuHolder;
 import me.remag501.adventure.setting.AdventureSettings;
 import me.remag501.adventure.model.RotationTrack;
 import me.remag501.adventure.model.WorldInfo;
@@ -37,7 +38,9 @@ public class GuiManager {
 
         // GUI Title
         String guiTitle = MessageUtil.color(settings.getGuiTitle());
-        Inventory gui = Bukkit.createInventory(null, 36, guiTitle);
+        AdventureMenuHolder holder = new AdventureMenuHolder();
+        Inventory gui = Bukkit.createInventory(holder, 36, guiTitle);
+        holder.setInventory(gui);
 
         for (RotationTrack rotationTrack: rotationManager.getTracks()) {
             String currentWorld = rotationTrack.getCurrentWorld().getGuiName();
