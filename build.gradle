@@ -19,5 +19,7 @@ repositories {
 
 dependencies {
     compileOnly "me.remag501:core-api:1.0.0"
+    // Tests construct managers with a fake TaskService, so they need the core-api interfaces.
+    testImplementation "me.remag501:core-api:1.0.0"
     compileOnly "me.clip:placeholderapi:2.12.3"
 }
