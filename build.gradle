@@ -19,5 +19,5 @@ repositories {
 
 dependencies {
     compileOnly "me.remag501:core-api:1.0.0"
-    compileOnly "me.clip:placeholderapi:2.12.2"
+    compileOnly "me.clip:placeholderapi:2.12.3"
 }
