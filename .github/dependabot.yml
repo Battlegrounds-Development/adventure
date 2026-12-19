@@ -1,0 +1,26 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: deps
+    ignore:
+      # Server API version is pinned to 1.21.8 on purpose; bump by hand.
+      - dependency-name: io.papermc.paper:paper-api
+      - dependency-name: org.junit:junit-bom
+        update-types: [version-update:semver-major]
+    groups:
+      gradle-minor-patch:
+        update-types: [minor, patch]
