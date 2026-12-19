@@ -1,5 +1,5 @@
-name: ${project.name}
-version: ${project.version}
+name: BGSAdventure
+version: '${version}'
 
 main: me.remag501.adventure.AdventurePlugin
 api-version: '1.21'
