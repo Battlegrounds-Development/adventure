@@ -14,6 +14,9 @@ commands:
     permission: adventure.chance
 
 permissions:
+  adventure.admin:
+    description: Allows /adventure reload and /adventure tp <track> <player>
+    default: op
   adventure.chance:
     description: Allows use of /chance
     default: op

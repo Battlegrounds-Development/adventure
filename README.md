@@ -41,8 +41,8 @@ PlaceholderAPI placeholders (`%adventurebgs_<key>[_<track>]%`): `minutes_left`, 
 | Command | Permission | Description |
 |---|---|---|
 | `/adventure` | — | Open the adventure menu / teleport to the current adventure world |
-| `/adventure reload` | `adventure.admin` | Reload `config.yml` |
-| `/adventure tp <track> <player>` | `adventure.admin` | Send a player into a track's current world (respects the entry window and item limiter) |
+| `/adventure reload` | `adventure.admin` (default: op) | Reload `config.yml` |
+| `/adventure tp <track> <player>` | `adventure.admin` (default: op) | Send a player into a track's current world (respects the entry window and item limiter) |
 | `/chance <weight%"command",...>` | `adventure.chance` (default: op) | Run one of several commands, picked by weight |
 
 ## Building from source
