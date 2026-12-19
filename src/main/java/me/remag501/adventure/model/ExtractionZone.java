@@ -3,18 +3,31 @@ package me.remag501.adventure.model;
 import me.remag501.core.api.task.TaskService;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.boss.BossBar;
 import org.bukkit.entity.Player;
-import org.bukkit.scheduler.BukkitRunnable;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
 public class ExtractionZone {
+
+    /** Task categories, all owned by {@link #getTaskOwner()}. None is a prefix of another. */
+    public static final String TASK_COUNTDOWN = "extract_countdown";
+    public static final String TASK_PORTAL = "portal_open";
+    public static final String TASK_DOWN = "zone_down";
+
+    /**
+     * Owner id for this zone's tasks. Keying tasks by the zone (not by the player who started
+     * the extraction, or one shared system id) stops one zone's task replacing another's.
+     */
+    private final UUID taskOwner = UUID.randomUUID();
 
     private final String world;
     private final int minX, minY, minZ;
@@ -31,7 +44,7 @@ public class ExtractionZone {
 
     // --- ZONE STATE FIELDS ---
     private BossBar extractionBossBar;
-    private UUID extractionTaskId; // REPLACED: BukkitRunnable -> UUID handle
+    private boolean extracting;
     // Players currently in the zone during countdown
     private final Set<UUID> extractingPlayers = new HashSet<>();
 
@@ -40,6 +53,9 @@ public class ExtractionZone {
 
     // BossBar used during the "Zone Down" period (for visibility fix)
     private BossBar cooldownBossBar;
+
+    // Gate blocks removed while the portal is open, with their original type.
+    private final Map<Location, Material> removedGateBlocks = new LinkedHashMap<>();
 
     // Original Constructor
     public ExtractionZone(String world, int[] min, int[] max, int[] portalMin, int[] portalMax,
@@ -80,7 +96,11 @@ public class ExtractionZone {
 
     /** Checks if the extraction timer is currently running. */
     public boolean isExtracting() {
-        return extractionTaskId != null;
+        return extracting;
+    }
+
+    public UUID getTaskOwner() {
+        return taskOwner;
     }
 
     /** Checks if the zone is currently in the disabled cooldown phase. */
@@ -116,18 +136,15 @@ public class ExtractionZone {
         return extractingPlayers;
     }
 
-    /** Sets the Task ID handle. */
-    public void setExtractionTaskId(UUID taskId) {
-        this.extractionTaskId = taskId;
-    }
-
     // --- METHODS FOR STATE MANAGEMENT ---
 
-    /** Initializes the extraction state for the zone. */
-    public void startExtraction(BukkitRunnable task, BossBar bar, Player initialPlayer) {
+    /** Initializes the extraction state for the zone with everyone standing in it. */
+    public void startExtraction(BossBar bar, Iterable<Player> playersInZone) {
         this.extractionBossBar = bar;
-        // The listener calls setExtractionTask separately after creating the Runnable
-        addExtractingPlayer(initialPlayer);
+        this.extracting = true;
+        for (Player player : playersInZone) {
+            addExtractingPlayer(player);
+        }
     }
 
     /** Adds a player to the tracking set. */
@@ -143,10 +160,9 @@ public class ExtractionZone {
 
     /** Cleans up and resets the active extraction state. */
     public void cancelExtraction(TaskService taskService) {
-        if (extractionTaskId != null) {
-            // Use your Core API to kill the task
-            taskService.stopTask(extractionTaskId, "extraction");
-            extractionTaskId = null;
+        if (extracting) {
+            taskService.stopTask(taskOwner, TASK_COUNTDOWN);
+            extracting = false;
         }
         if (extractionBossBar != null) {
             extractionBossBar.removeAll();
@@ -167,6 +183,55 @@ public class ExtractionZone {
         }
         cooldownBossBar = null;
         this.enabled = true; // Zone is now truly ready
+    }
+
+    /** Removes the portal gate blocks, remembering what was there. */
+    public void openGate() {
+        if (!removedGateBlocks.isEmpty()) {
+            return; // already open; saving again would record AIR as the original
+        }
+        for (Location loc : getPortalGateBlocks()) {
+            removedGateBlocks.put(loc, loc.getBlock().getType());
+            loc.getBlock().setType(Material.AIR);
+        }
+    }
+
+    /** Puts back the gate blocks removed by {@link #openGate()}. */
+    public void closeGate() {
+        for (Map.Entry<Location, Material> entry : removedGateBlocks.entrySet()) {
+            entry.getKey().getBlock().setType(entry.getValue());
+        }
+        removedGateBlocks.clear();
+    }
+
+    public boolean isGateOpen() {
+        return !removedGateBlocks.isEmpty();
+    }
+
+    /**
+     * Stops every task of this zone, hides its boss bars, puts the gate back and re-enables it.
+     * Used on disable and before a config reload so no gate is left open and no task keeps
+     * running against a zone that is about to be replaced.
+     */
+    public void reset(TaskService taskService) {
+        if (!enabled || portalOpen) {
+            // The beacon glass was turned to air/red for the portal/down phase.
+            setBeaconGlass(Material.LIME_STAINED_GLASS);
+        }
+        cancelExtraction(taskService);
+        taskService.stopTask(taskOwner, TASK_PORTAL);
+        taskService.stopTask(taskOwner, TASK_DOWN);
+        closeGate();
+        setPortalOpen(false);
+        endCooldown();
+    }
+
+    private void setBeaconGlass(Material glass) {
+        if (beaconLoc == null || beaconLoc.getWorld() == null) {
+            return;
+        }
+        beaconLoc.clone().add(0, 1, 0).getBlock().setType(glass, false);
+        beaconLoc.clone().add(0, 2, 0).getBlock().setType(glass, false);
     }
 
     // --- EXISTING METHODS ---

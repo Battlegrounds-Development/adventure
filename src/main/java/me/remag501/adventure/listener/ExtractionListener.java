@@ -1,6 +1,5 @@
 package me.remag501.adventure.listener;
 
-import me.remag501.adventure.AdventurePlugin;
 import me.remag501.adventure.manager.ExtractionManager;
 import me.remag501.adventure.manager.RotationManager;
 import me.remag501.adventure.model.ExtractionZone;
@@ -15,6 +14,7 @@ import org.bukkit.boss.BarStyle;
 import org.bukkit.boss.BossBar;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -36,6 +36,41 @@ public class ExtractionListener {
         eventService.subscribe(PlayerMoveEvent.class)
                 .filter(this::shouldProcessMove)
                 .handler(this::handleMove);
+
+        eventService.subscribe(PlayerQuitEvent.class)
+                .handler(event -> handleQuit(event.getPlayer()));
+    }
+
+    /**
+     * A player who logs out inside a zone stopped counting as "in the zone" only when they
+     * moved out, which never happens. Their UUID kept the countdown alive (and the zone
+     * extracting with nobody in it), and the boss bars kept a reference to them.
+     */
+    private void handleQuit(Player player) {
+        for (ExtractionZone zone : extractionManager.getZones(player.getWorld().getName())) {
+            removeFromZone(player, zone);
+        }
+    }
+
+    private void removeFromZone(Player player, ExtractionZone zone) {
+        if (zone.getExtractionBossBar() != null) {
+            zone.getExtractionBossBar().removePlayer(player);
+        }
+        if (zone.getPortalBossBar() != null) {
+            zone.getPortalBossBar().removePlayer(player);
+        }
+        if (zone.getCooldownBossBar() != null) {
+            zone.getCooldownBossBar().removePlayer(player);
+        }
+
+        if (zone.isExtracting() && zone.getExtractingPlayers().contains(player.getUniqueId())) {
+            zone.removeExtractingPlayer(player);
+            if (zone.isEmpty()) {
+                zone.cancelExtraction(taskService);
+                String cancelMessage = MessageUtil.color(provider.getSettings().getExtractionCancel());
+                messagePlayersInZone(zone, cancelMessage);
+            }
+        }
     }
 
     /**
@@ -117,21 +152,25 @@ public class ExtractionListener {
         String title = MessageUtil.color(provider.getSettings().getExtractionBossTitle());
         BossBar bossBar = Bukkit.createBossBar(title, BarColor.GREEN, BarStyle.SOLID);
 
-        bossBar.addPlayer(player);
-
-        World world = player.getWorld();
-        for (Player p : world.getPlayers()) {
-            if (zone.contains(p.getLocation())) {
-                bossBar.addPlayer(p);
+        // Everyone already standing in the zone takes part, not only the player who moved.
+        // Before, the others got the boss bar but were not counted: if the starter left, the
+        // extraction was cancelled with people still inside, and only the starter got the
+        // success message.
+        List<Player> inZone = new ArrayList<>();
+        inZone.add(player);
+        for (Player p : player.getWorld().getPlayers()) {
+            if (p != player && zone.contains(p.getLocation())) {
+                inZone.add(p);
             }
         }
+        inZone.forEach(bossBar::addPlayer);
 
-        zone.startExtraction(null, bossBar, player);
+        zone.startExtraction(bossBar, inZone);
 
         final int[] timeLeft = {provider.getSettings().getExtractionDuration()};
         final AtomicBoolean[] alertTriggered = {new AtomicBoolean(false)};
 
-        taskService.subscribe(player.getUniqueId(), "extraction", 0, 20, false, (ticks) -> {
+        taskService.subscribe(zone.getTaskOwner(), ExtractionZone.TASK_COUNTDOWN, 0, 20, false, (ticks) -> {
                 if (!zone.isExtracting() || zone.getExtractionBossBar() == null) {
                     return true;
                 }
@@ -158,8 +197,6 @@ public class ExtractionListener {
 
                 return false;
         });
-
-        zone.setExtractionTaskId(player.getUniqueId());
     }
 
     private void completeExtraction(ExtractionZone zone) {
@@ -178,12 +215,7 @@ public class ExtractionListener {
             }
         }
 
-        List<Location> gateBlocks = zone.getPortalGateBlocks();
-        Map<Location, Material> originalBlocks = new HashMap<>();
-        for (Location loc : gateBlocks) {
-            originalBlocks.put(loc, loc.getBlock().getType());
-            loc.getBlock().setType(Material.AIR);
-        }
+        zone.openGate();
 
         zone.setEnabled(false);
         zone.setPortalOpen(true);
@@ -210,14 +242,14 @@ public class ExtractionListener {
 
         final int[] timeLeft = {portalOpenSeconds};
 
-        taskService.subscribe(AdventurePlugin.SYSTEM_ID, "extraction_portal", 0, 20, false, (ticks) -> {
+        // Keyed per zone: with a shared key, a second zone opening its portal replaced this
+        // task, so this gate was never put back and the zone never re-enabled.
+        taskService.subscribe(zone.getTaskOwner(), ExtractionZone.TASK_PORTAL, 0, 20, false, (ticks) -> {
                 if (timeLeft[0] <= 0) {
                     portalBar.removeAll();
                     zone.setPortalOpen(false);
 
-                    for (Map.Entry<Location, Material> entry : originalBlocks.entrySet()) {
-                        entry.getKey().getBlock().setType(entry.getValue());
-                    }
+                    zone.closeGate();
 
                     int zoneDownSeconds = provider.getSettings().getDownSeconds();
                     messagePlayersInZone(zone, provider.getSettings().getExtractionDown().replace("%seconds%", String.valueOf(zoneDownSeconds)));
@@ -238,7 +270,7 @@ public class ExtractionListener {
 
                     final int[] downTimeLeft = {zoneDownSeconds};
 
-                    taskService.subscribe(AdventurePlugin.SYSTEM_ID, "extraction_beacon", 0, 20, false, (tickss) -> {
+                    taskService.subscribe(zone.getTaskOwner(), ExtractionZone.TASK_DOWN, 0, 20, false, (tickss) -> {
                         if (downTimeLeft[0] <= 0) {
                             downBar.removeAll();
                             zone.endCooldown();
