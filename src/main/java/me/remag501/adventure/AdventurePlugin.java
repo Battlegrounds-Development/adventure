@@ -66,7 +66,7 @@ public class AdventurePlugin extends JavaPlugin {
         this.itemLimiterManager = new ItemLimiterManager(provider, oraxenService);
 
         // Managers that need Rotation (Workers)
-        this.broadcastTask = new BroadcastTask(taskService, rotationManager, settings);
+        this.broadcastTask = new BroadcastTask(taskService, rotationManager, provider);
         this.weatherManager = new WeatherManager(taskService, provider);
         this.worldBorderManager = new WorldBorderManager(taskService, rotationManager, extractionManager, provider);
 

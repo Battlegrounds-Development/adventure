@@ -1,8 +1,8 @@
 package me.remag501.adventure.task;
 
 import me.clip.placeholderapi.PlaceholderAPI;
-import me.remag501.adventure.AdventurePlugin;
 import me.remag501.adventure.setting.AdventureSettings;
+import me.remag501.adventure.setting.SettingsProvider;
 import me.remag501.adventure.manager.RotationManager;
 import me.remag501.adventure.model.RotationTrack;
 import me.remag501.adventure.model.WorldInfo;
@@ -15,7 +15,9 @@ import org.bukkit.boss.BarStyle;
 import org.bukkit.boss.BossBar;
 import org.bukkit.entity.Player;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
@@ -24,17 +26,21 @@ public class BroadcastTask implements Runnable {
     private final TaskService taskService;
     private final RotationManager rotationManager;
 
-    private AdventureSettings settings;
+    private static final String WARNING_TASK = "warning_bossbar";
+
+    private final SettingsProvider settingsProvider;
     private Consumer<String> onTimeUp;
 
-    public BroadcastTask(TaskService taskService, RotationManager rotationManager, AdventureSettings settings) {
+    public BroadcastTask(TaskService taskService, RotationManager rotationManager, SettingsProvider settingsProvider) {
         this.taskService = taskService;
         this.rotationManager = rotationManager;
-        this.settings = settings;
+        this.settingsProvider = settingsProvider;
     }
 
     @Override
     public void run() {
+        // Read settings every run so /adventure reload takes effect.
+        AdventureSettings settings = settingsProvider.getSettings();
 
         for (RotationTrack rotationTrack: rotationManager.getTracks()) { // Change: Loop through every track in rotation manager, use same logic
 
@@ -138,7 +144,9 @@ public class BroadcastTask implements Runnable {
 
         AtomicLong timeLeft = new AtomicLong(totalSeconds);
 
-        taskService.subscribe(AdventurePlugin.SYSTEM_ID, "boss_bar", 0, 20, false, (ticks) -> {
+        // One task per track: a shared key let the second track's countdown replace the first's,
+        // which left the first track's boss bar on screen with a frozen title.
+        taskService.subscribe(warningTaskOwner(rotation), WARNING_TASK, 0, 20, false, (ticks) -> {
             if (timeLeft.get() <= 0 || rotation.isNewCycle()) {
                 // Apply penalty to OLD map
                 stopWarningCountdown(rotation);
@@ -174,7 +182,11 @@ public class BroadcastTask implements Runnable {
 
     }
 
-    private synchronized void stopWarningCountdown(RotationTrack rotation) {
+    private static UUID warningTaskOwner(RotationTrack rotation) {
+        return UUID.nameUUIDFromBytes(("adventure-track:" + rotation.getId()).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private void stopWarningCountdown(RotationTrack rotation) {
 
         BossBar warningBossBar = rotation.getWarningBossBar();
         Bukkit.getLogger().info("Emptying out boss bar for rotation track " + rotation.getId());
