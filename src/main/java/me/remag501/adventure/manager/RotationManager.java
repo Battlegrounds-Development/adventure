@@ -25,9 +25,19 @@ public class RotationManager {
     }
 
     public void reloadSettings() {
+        Map<String, RotationTrack> previous = new HashMap<>(tracks);
         tracks.clear();
         worldToTrack.clear();
         loadTracks(settingsProvider.getSettings());
+
+        // Keep "warning already sent" across a reload so a reload during the warning
+        // window does not broadcast the warning and run the next-world commands twice.
+        for (RotationTrack track : tracks.values()) {
+            RotationTrack old = previous.get(track.getId());
+            if (old != null) {
+                track.setHasBroadcasted(old.isHasBroadcasted());
+            }
+        }
     }
 
     private void loadTracks(AdventureSettings settings) {

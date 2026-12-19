@@ -9,6 +9,7 @@ import org.bukkit.Location;
 import org.bukkit.configuration.ConfigurationSection;
 
 import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.*;
 
 public class AdventureSettings {
@@ -90,7 +91,15 @@ public class AdventureSettings {
             if (trackSec == null) continue;
 
             int cycleMinutes = trackSec.getInt("cycle-minutes");
-            Instant startCycle = Instant.parse(trackSec.getString("start-cycle"));
+            String rawStartCycle = trackSec.getString("start-cycle");
+            Instant startCycle;
+            try {
+                startCycle = Instant.parse(rawStartCycle == null ? "" : rawStartCycle);
+            } catch (DateTimeParseException e) {
+                Bukkit.getLogger().severe("[Adventure] Skipping rotation track '" + trackId
+                        + "': start-cycle '" + rawStartCycle + "' is not an ISO-8601 instant.");
+                continue;
+            }
 
             // --- GUI ---
             TrackGuiConfig gui = new TrackGuiConfig(
@@ -117,13 +126,13 @@ public class AdventureSettings {
 
             Bukkit.getLogger().info(worlds.toString());
 
-            RotationTrack track = new RotationTrack(
-                    trackId,
-                    worlds,
-                    cycleMinutes,
-                    startCycle,
-                    gui
-            );
+            RotationTrack track;
+            try {
+                track = new RotationTrack(trackId, worlds, cycleMinutes, startCycle, gui);
+            } catch (IllegalArgumentException e) {
+                Bukkit.getLogger().severe("[Adventure] Skipping rotation track '" + trackId + "': " + e.getMessage());
+                continue;
+            }
 
             tracks.put(trackId, track);
         }
