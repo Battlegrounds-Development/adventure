@@ -1,5 +1,7 @@
 # Changelog
 
+> **Note:** History of the Maven era; releases from 1.x Gradle onward are documented on [GitHub Releases](https://github.com/Battlegrounds-Development/adventure/releases). Versions continue on 1.x (the next release is v1.3.0).
+
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
 ## [2.0.1](https://github.com/Battlegrounds-Development/adventure/compare/v2.0.0...v2.0.1) (2026-05-04)
