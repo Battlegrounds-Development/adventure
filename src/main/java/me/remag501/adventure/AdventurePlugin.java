@@ -101,7 +101,11 @@ public class AdventurePlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
-        // Cleanup if needed
+        // End running weather (clear the storm) and stop the schedule chains, which live in
+        // core's scheduler and would otherwise keep firing after this plugin is gone.
+        if (weatherManager != null) {
+            weatherManager.stopAll();
+        }
     }
 
     public void reloadPluginConfig() {

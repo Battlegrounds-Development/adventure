@@ -189,14 +189,10 @@ public class AdventureSettings {
         // --- Weather ---
         List<Map<?, ?>> weatherList = config.getMapList("weather");
         for (Map<?, ?> entry : weatherList) {
-            weatherModels.add(new WeatherModel(
-                    (String) entry.get("type"),
-                    (String) entry.get("world"),
-                    (int) entry.get("min_duration"),
-                    (int) entry.get("max_duration"),
-                    (int) entry.get("min_frequency"),
-                    (int) entry.get("max_frequency")
-            ));
+            WeatherModel model = parseWeather(entry);
+            if (model != null) {
+                weatherModels.add(model);
+            }
         }
 
         // --- World Border ---
@@ -255,6 +251,44 @@ public class AdventureSettings {
         List<Double> particle = toDoubleList(map.get("particle_loc"));
 
         return new ExtractionZone(worldName, min, max, pMin, pMax, beacon, particle);
+    }
+
+    /**
+     * Parses one weather entry, or returns null (with a warning) if it is incomplete.
+     * The old code cast straight to int, so a missing key or a value like 20.0 threw
+     * and stopped the whole plugin from enabling or reloading.
+     */
+    static WeatherModel parseWeather(Map<?, ?> entry) {
+        Object type = entry.get("type");
+        Object world = entry.get("world");
+        Integer minDuration = toInt(entry.get("min_duration"));
+        Integer maxDuration = toInt(entry.get("max_duration"));
+        Integer minFrequency = toInt(entry.get("min_frequency"));
+        Integer maxFrequency = toInt(entry.get("max_frequency"));
+
+        if (!(type instanceof String) || !(world instanceof String)
+                || minDuration == null || maxDuration == null || minFrequency == null || maxFrequency == null) {
+            Bukkit.getLogger().warning("[Adventure] Skipping weather entry " + entry
+                    + ": needs type, world, min_duration, max_duration, min_frequency and max_frequency.");
+            return null;
+        }
+
+        // A frequency of 0 minutes scheduled the next run for the current tick, which core
+        // never polls again, so the weather silently stopped. Durations below 1 s do nothing.
+        int minFreq = Math.max(1, minFrequency);
+        int minDur = Math.max(1, minDuration);
+        return new WeatherModel(
+                (String) type,
+                (String) world,
+                minDur,
+                Math.max(minDur, maxDuration),
+                minFreq,
+                Math.max(minFreq, maxFrequency)
+        );
+    }
+
+    private static Integer toInt(Object value) {
+        return value instanceof Number number ? number.intValue() : null;
     }
 
     // --- Helpers ---
