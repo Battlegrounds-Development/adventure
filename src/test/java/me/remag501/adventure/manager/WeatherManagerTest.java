@@ -92,20 +92,82 @@ class WeatherManagerTest {
     }
 
     @Test
-    void reloadStopsRunningWeatherAndSchedulesTheNewConfig() {
+    void reloadDuringARunningBlizzardKeepsItGoingAndTheNextRunUsesTheNewConfig() {
+        // Every minute, 50 seconds long.
+        models.add(new WeatherModel("blizzard", "icycavern", 50, 50, 1, 1));
+        WeatherManager manager = manager();
+        tasks.advance(MINUTE + 20);                       // 1:01, blizzard running
+        assertEquals(1, effect.count("start:icycavern"));
+
+        // New config: every 2 minutes, 10 seconds long.
+        models.set(0, new WeatherModel("blizzard", "icycavern", 10, 10, 2, 2));
+        manager.reload();
+
+        assertEquals(0, effect.count("stop:icycavern"), "reload must not end running weather");
+        assertTrue(manager.isRunning("icycavern"));
+        tasks.advance(47 * 20);                            // 1:48
+        assertEquals(0, effect.count("stop:icycavern"), "the run keeps its rolled 50 s duration");
+        assertTrue(effect.count("tick:icycavern") > 40, "the effect keeps ticking after reload");
+        tasks.advance(3 * 20);                             // 1:51
+        assertEquals(1, effect.count("stop:icycavern"));
+
+        // The timer set before the reload still fires at 2:00, now with the new 10 s duration.
+        tasks.advance(10 * 20);                            // 2:01
+        assertEquals(2, effect.count("start:icycavern"));
+        tasks.advance(10 * 20);                            // 2:11
+        assertEquals(2, effect.count("stop:icycavern"), "next run must use the new duration");
+
+        // ...and the new 2-minute frequency: nothing at 3:00, next run at 4:00.
+        tasks.advance(108 * 20);                           // 3:59
+        assertEquals(2, effect.count("start:icycavern"));
+        tasks.advance(2 * 20);                             // 4:01
+        assertEquals(3, effect.count("start:icycavern"));
+    }
+
+    @Test
+    void aModelRemovedOnReloadFinishesItsRunAndIsNotScheduledAgain() {
         models.add(new WeatherModel("blizzard", "icycavern", 30, 30, 1, 1));
         WeatherManager manager = manager();
         tasks.advance(MINUTE + 20);
-        assertEquals(1, effect.count("start:icycavern"));
 
         models.clear();
-        models.add(new WeatherModel("blizzard", "sahara", 30, 30, 1, 1));
         manager.reload();
 
+        assertEquals(0, effect.count("stop:icycavern"), "reload must not cut the run short");
+        tasks.advance(30 * 20);
         assertEquals(1, effect.count("stop:icycavern"));
-        tasks.advance(5 * MINUTE);
-        assertEquals(1, effect.count("start:icycavern"), "old config must not keep firing after reload");
-        assertTrue(effect.count("start:sahara") >= 1, "new config must be scheduled after reload");
+        tasks.advance(10 * MINUTE);
+        assertEquals(1, effect.count("start:icycavern"), "a removed model must not start again");
+        assertEquals(0, tasks.taskCount());
+    }
+
+    @Test
+    void aModelAddedOnReloadIsScheduled() {
+        models.add(new WeatherModel("blizzard", "icycavern", 30, 30, 1, 1));
+        WeatherManager manager = manager();
+        tasks.advance(20);
+
+        models.add(new WeatherModel("blizzard", "sahara", 30, 30, 1, 1));
+        manager.reload();
+        manager.reload(); // a second reload must not add a second chain
+
+        tasks.advance(MINUTE);
+        assertEquals(1, effect.count("start:icycavern"));
+        assertEquals(1, effect.count("start:sahara"));
+    }
+
+    @Test
+    void stopAllEndsRunningWeatherAndStopsTheSchedule() {
+        models.add(new WeatherModel("blizzard", "icycavern", 30, 30, 1, 1));
+        WeatherManager manager = manager();
+        tasks.advance(MINUTE + 20);
+
+        manager.stopAll();
+
+        assertEquals(1, effect.count("stop:icycavern"));
+        assertEquals(0, tasks.taskCount());
+        tasks.advance(10 * MINUTE);
+        assertEquals(1, effect.count("start:icycavern"), "no weather may start after disable");
     }
 
     @Test

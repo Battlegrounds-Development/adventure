@@ -10,11 +10,23 @@ import org.bukkit.World;
 
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 
+/**
+ * Runs the configured weather models. Each model has a schedule chain: wait a random
+ * frequency, start the weather for a random duration, repeat.
+ *
+ * <p>Reload rule (owner decision): a reload never ends running weather or resets a waiting
+ * schedule. Each chain looks its model up in the current config every time it fires, so the
+ * next run uses the new settings. A model removed from the config finishes its current run
+ * and then stops; a new model gets its own chain.
+ */
 public class WeatherManager {
 
     // Stores a map of all weather types to classes
@@ -31,8 +43,11 @@ public class WeatherManager {
     /** Weather currently running, keyed by its task owner. */
     private final Map<UUID, ActiveWeather> active = new HashMap<>();
 
-    /** Bumped on reload so schedule chains started for the old config stop re-arming. */
-    private int generation;
+    /** Models (by task owner) that have a schedule chain waiting to fire. */
+    private final Set<UUID> scheduled = new HashSet<>();
+
+    /** Set on plugin disable so pending chains don't start weather after the plugin stopped. */
+    private boolean stopped;
     private long nextRunId;
 
     public WeatherManager(TaskService taskService, SettingsProvider settingsProvider) {
@@ -43,43 +58,56 @@ public class WeatherManager {
         this.taskService = taskService;
         this.modelSource = modelSource;
         this.registry = registry;
-        startScheduling();
+        scheduleNewModels();
     }
 
     /**
-     * Ends any running weather and schedules the models from the current config.
-     * Before, reload swapped the list but the old schedule chains kept firing forever
-     * and new or changed models were never scheduled.
+     * Applies a reloaded config without interrupting anything: running weather keeps going
+     * until its rolled duration ends, and waiting chains keep their timers but read the new
+     * config when they fire. Only models that have no chain yet are scheduled here.
      */
     public void reload() {
-        generation++;
-        stopAll();
-        startScheduling();
+        if (stopped) {
+            return;
+        }
+        scheduleNewModels();
     }
 
-    /** Ends every running weather effect (clears the storm and tells players). */
+    /**
+     * Ends every running weather effect (clears the storm and tells players) and stops all
+     * schedule chains. Call from the plugin's {@code onDisable}.
+     */
     public void stopAll() {
+        stopped = true;
+        scheduled.clear();
         for (UUID owner : List.copyOf(active.keySet())) {
             finish(owner, active.get(owner).runId());
         }
     }
 
-    private void startScheduling() {
-        List<WeatherModel> models = modelSource.get();
-        for (int i = 0; i < models.size(); i++) {
-            scheduleNext(models.get(i), taskOwner(models.get(i), i), generation);
+    private void scheduleNewModels() {
+        for (Map.Entry<UUID, WeatherModel> entry : currentModels().entrySet()) {
+            if (scheduled.add(entry.getKey())) {
+                scheduleNext(entry.getKey(), entry.getValue());
+            }
         }
     }
 
-    private void scheduleNext(WeatherModel model, UUID owner, int scheduledGeneration) {
+    private void scheduleNext(UUID owner, WeatherModel model) {
         int delayTicks = model.randomFrequencyMinutes() * 60 * 20; // Won't wait for previous weather to finish up
 
         taskService.delay(delayTicks, () -> {
-            if (scheduledGeneration != generation) {
-                return; // Config was reloaded; this chain belongs to the old config.
+            if (stopped) {
+                return;
             }
-            startWeather(model, owner);
-            scheduleNext(model, owner, scheduledGeneration); // chain forever
+            // Use the model as configured now, so a reload applies from the next run.
+            WeatherModel current = currentModels().get(owner);
+            if (current == null) {
+                scheduled.remove(owner); // removed from the config: this chain ends here
+                return;
+            }
+            startWeather(current, owner);
+            scheduleNext(owner, current); // chain forever
         });
     }
 
@@ -124,10 +152,26 @@ public class WeatherManager {
         }
     }
 
-    /** A distinct task owner per configured model, so two models never share a tick task. */
-    private static UUID taskOwner(WeatherModel model, int index) {
-        String key = "adventure-weather:" + index + ":" + model.getType() + ":" + model.getWorld();
-        return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8));
+    /**
+     * The configured models keyed by task owner. The owner comes from type, world and the
+     * model's position among entries with the same type and world, so reordering unrelated
+     * entries in the config doesn't change it and a reload finds the same chain again.
+     */
+    private Map<UUID, WeatherModel> currentModels() {
+        Map<UUID, WeatherModel> byOwner = new LinkedHashMap<>();
+        Map<String, Integer> seen = new HashMap<>();
+        for (WeatherModel model : modelSource.get()) {
+            String base = model.getType().toLowerCase() + ":" + model.getWorld();
+            int occurrence = seen.merge(base, 1, Integer::sum);
+            String key = "adventure-weather:" + base + ":" + occurrence;
+            byOwner.put(UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)), model);
+        }
+        return byOwner;
+    }
+
+    /** True while weather is running in this world. Visible for tests. */
+    boolean isRunning(String worldName) {
+        return active.values().stream().anyMatch(w -> w.worldName().equals(worldName));
     }
 
     private record ActiveWeather(WeatherEffect effect, String worldName, long runId) {
