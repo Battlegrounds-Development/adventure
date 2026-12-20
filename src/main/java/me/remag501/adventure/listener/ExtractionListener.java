@@ -167,7 +167,10 @@ public class ExtractionListener {
 
         zone.startExtraction(bossBar, inZone);
 
-        final int[] timeLeft = {provider.getSettings().getExtractionDuration()};
+        // Fixed for this countdown: a reload that shortens the duration must not push the
+        // progress above 1 (BossBar.setProgress throws), which would stall the countdown.
+        final int duration = provider.getSettings().getExtractionDuration();
+        final int[] timeLeft = {duration};
         final AtomicBoolean[] alertTriggered = {new AtomicBoolean(false)};
 
         taskService.subscribe(zone.getTaskOwner(), ExtractionZone.TASK_COUNTDOWN, 0, 20, false, (ticks) -> {
@@ -190,7 +193,7 @@ public class ExtractionListener {
                     alertTriggered[0].set(true);
                 }
 
-                zone.getExtractionBossBar().setProgress((double) timeLeft[0] / provider.getSettings().getExtractionDuration());
+                zone.getExtractionBossBar().setProgress(Math.min(1.0, (double) timeLeft[0] / duration));
                 String updatedTitle = title.replace("%seconds%", String.valueOf(timeLeft[0]));
                 zone.getExtractionBossBar().setTitle(updatedTitle);
                 timeLeft[0]--;

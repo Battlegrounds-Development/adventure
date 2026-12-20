@@ -210,8 +210,8 @@ public class ExtractionZone {
 
     /**
      * Stops every task of this zone, hides its boss bars, puts the gate back and re-enables it.
-     * Used on disable and before a config reload so no gate is left open and no task keeps
-     * running against a zone that is about to be replaced.
+     * Used on plugin disable so a server stop never leaves a gate as air. A reload does not
+     * call this: it lets the cycle finish (see ExtractionManager#reload).
      */
     public void reset(TaskService taskService) {
         if (!enabled || portalOpen) {
@@ -232,6 +232,38 @@ public class ExtractionZone {
         }
         beaconLoc.clone().add(0, 1, 0).getBlock().setType(glass, false);
         beaconLoc.clone().add(0, 2, 0).getBlock().setType(glass, false);
+    }
+
+    /**
+     * True while the zone is in any phase of an extraction cycle: countdown, portal open,
+     * or down. A reload keeps a busy zone (and its running tasks) until the cycle ends.
+     */
+    public boolean isBusy() {
+        return extracting || portalOpen || !enabled || isGateOpen();
+    }
+
+    /**
+     * True if the two zones are in the same world and their areas (zone or portal) touch.
+     * Two overlapping zone objects must never run at once: the second one's openGate would
+     * save the first one's open (air) gate as its original blocks.
+     */
+    public boolean overlaps(ExtractionZone other) {
+        if (!world.equals(other.world)) {
+            return false;
+        }
+        int[] a = outerBounds();
+        int[] b = other.outerBounds();
+        return a[0] <= b[3] && b[0] <= a[3]
+                && a[1] <= b[4] && b[1] <= a[4]
+                && a[2] <= b[5] && b[2] <= a[5];
+    }
+
+    /** minX, minY, minZ, maxX, maxY, maxZ of the zone and its portal together. */
+    private int[] outerBounds() {
+        return new int[]{
+                Math.min(minX, portalMinX), Math.min(minY, portalMinY), Math.min(minZ, portalMinZ),
+                Math.max(maxX, portalMaxX), Math.max(maxY, portalMaxY), Math.max(maxZ, portalMaxZ)
+        };
     }
 
     // --- EXISTING METHODS ---

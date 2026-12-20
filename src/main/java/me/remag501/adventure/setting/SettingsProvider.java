@@ -10,6 +10,11 @@ public class SettingsProvider {
         updateConfig(plugin);
     }
 
+    /** Wraps already-parsed settings. Used by tests, which have no plugin instance. */
+    public SettingsProvider(AdventureSettings settings) {
+        this.settings = settings;
+    }
+
     public void updateConfig(AdventurePlugin plugin) {
         settings = new AdventureSettings(plugin.getConfig());
     }

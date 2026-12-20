@@ -110,14 +110,14 @@ public class AdventurePlugin extends JavaPlugin {
     }
 
     public void reloadPluginConfig() {
-        // The reload replaces every zone object. Reset the old ones first so their tasks stop
-        // and open gates are restored, instead of running on against zones nobody can see.
-        extractionManager.resetAll(taskService);
         this.reloadConfig();
         provider.updateConfig(this);
         this.settings = provider.getSettings();
 
         // Change to update managers instead
+        // Zones mid-extraction, portal or down phase keep running; new settings take over
+        // when each cycle ends. A reload never resets a zone mid-way.
+        extractionManager.reload(settings.getExtractionZones());
         rotationManager.reloadSettings();
         weatherManager.reload();
         worldBorderManager.reload();

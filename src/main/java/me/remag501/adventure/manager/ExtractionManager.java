@@ -12,29 +12,93 @@ import java.util.concurrent.ThreadLocalRandom;
 
 public class ExtractionManager {
 
-    private final SettingsProvider settingsProvider;
+    /** Zones players can use right now, by world. Includes busy zones kept over a reload. */
+    private Map<String, List<ExtractionZone>> zones = new HashMap<>();
+
+    /**
+     * Busy zones kept after a reload, each with the newly configured zones waiting to take
+     * its place once its cycle ends. An empty list means the zone was removed from the config.
+     */
+    private final Map<ExtractionZone, List<ExtractionZone>> waiting = new LinkedHashMap<>();
 
     public ExtractionManager(SettingsProvider settingsProvider) {
-        this.settingsProvider = settingsProvider;
+        settingsProvider.getSettings().getExtractionZones()
+                .forEach((world, list) -> zones.put(world, new ArrayList<>(list)));
     }
 
     /**
-     * Resets every configured zone: stops its tasks, hides its boss bars and puts any open
-     * portal gate back. Call before the zones are replaced (reload) or the plugin stops.
+     * Swaps in the zones from a reloaded config without interrupting gameplay (owner rule:
+     * a reload never resets a zone mid-way). Idle zones are replaced at once. A zone that is
+     * counting down, has its portal open or is down keeps running with its current tasks;
+     * new zones that overlap it wait until its cycle ends, then take over. A busy zone that
+     * was removed from the config finishes its cycle (and puts its gate back) and then goes.
+     */
+    public void reload(Map<String, List<ExtractionZone>> configured) {
+        promoteIdleZones();
+
+        List<ExtractionZone> busy = new ArrayList<>();
+        zones.values().forEach(list -> list.stream().filter(ExtractionZone::isBusy).forEach(busy::add));
+
+        Map<String, List<ExtractionZone>> next = new HashMap<>();
+        waiting.clear();
+        for (ExtractionZone zone : busy) {
+            waiting.put(zone, new ArrayList<>());
+            next.computeIfAbsent(zone.getWorld(), w -> new ArrayList<>()).add(zone);
+        }
+        for (List<ExtractionZone> list : configured.values()) {
+            for (ExtractionZone zone : list) {
+                ExtractionZone blocker = busy.stream().filter(b -> b.overlaps(zone)).findFirst().orElse(null);
+                if (blocker != null) {
+                    waiting.get(blocker).add(zone);
+                } else {
+                    next.computeIfAbsent(zone.getWorld(), w -> new ArrayList<>()).add(zone);
+                }
+            }
+        }
+        zones = next;
+    }
+
+    /** Replaces kept-over zones whose cycle has ended with the zones that were waiting for them. */
+    private void promoteIdleZones() {
+        if (waiting.isEmpty()) {
+            return;
+        }
+        Iterator<Map.Entry<ExtractionZone, List<ExtractionZone>>> it = waiting.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<ExtractionZone, List<ExtractionZone>> entry = it.next();
+            ExtractionZone old = entry.getKey();
+            if (old.isBusy()) {
+                continue;
+            }
+            List<ExtractionZone> worldZones = zones.get(old.getWorld());
+            if (worldZones != null) {
+                worldZones.remove(old);
+            }
+            for (ExtractionZone replacement : entry.getValue()) {
+                zones.computeIfAbsent(replacement.getWorld(), w -> new ArrayList<>()).add(replacement);
+            }
+            it.remove();
+        }
+    }
+
+    /**
+     * Resets every zone: stops its tasks, hides its boss bars and puts any open portal gate
+     * and beacon glass back. Call when the plugin stops.
      */
     public void resetAll(TaskService taskService) {
-        for (List<ExtractionZone> zones : settingsProvider.getSettings().getExtractionZones().values()) {
-            for (ExtractionZone zone : zones) {
+        for (List<ExtractionZone> list : zones.values()) {
+            for (ExtractionZone zone : list) {
                 zone.reset(taskService);
             }
         }
     }
 
     public ExtractionZone getZone(Location loc) {
-        List<ExtractionZone> zones = settingsProvider.getSettings().getExtractionZones().get(loc.getWorld().getName());
-        if (zones == null) return null;
+        promoteIdleZones();
+        List<ExtractionZone> worldZones = zones.get(loc.getWorld().getName());
+        if (worldZones == null) return null;
 
-        for (ExtractionZone zone : zones) {
+        for (ExtractionZone zone : worldZones) {
             if (zone.contains(loc)) {
                 return zone;
             }
@@ -43,19 +107,21 @@ public class ExtractionManager {
     }
 
     public boolean isInPortal(Location loc) {
-        List<ExtractionZone> zones = settingsProvider.getSettings().getExtractionZones().get(loc.getWorld().getName());
-        if (zones == null) return false;
-        return zones.stream().anyMatch(zone -> zone.inPortal(loc));
+        promoteIdleZones();
+        List<ExtractionZone> worldZones = zones.get(loc.getWorld().getName());
+        if (worldZones == null) return false;
+        return worldZones.stream().anyMatch(zone -> zone.inPortal(loc));
     }
 
     public List<ExtractionZone> getZones(String world) {
-        return settingsProvider.getSettings().getExtractionZones().getOrDefault(world, Collections.emptyList());
+        promoteIdleZones();
+        return List.copyOf(zones.getOrDefault(world, Collections.emptyList()));
     }
 
     public ExtractionZone getRandomZone(String worldName) {
-        List<ExtractionZone> zones = getZones(worldName);
-        if (zones.isEmpty()) return null;
-        return zones.get(ThreadLocalRandom.current().nextInt(zones.size()));
+        List<ExtractionZone> worldZones = getZones(worldName);
+        if (worldZones.isEmpty()) return null;
+        return worldZones.get(ThreadLocalRandom.current().nextInt(worldZones.size()));
     }
 
     public Location getBorderCenter(String worldName, Location fallbackSpawn, ExtractionZone zone) {
